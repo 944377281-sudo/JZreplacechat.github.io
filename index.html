@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>声音生命周期 · 消失与替代 | 荆州声景图</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: linear-gradient(135deg, #f0f3f8 0%, #e8edf5 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: 'Segoe UI', 'Roboto', "Microsoft YaHei", "SimHei", system-ui, sans-serif;
+            padding: 24px 16px;
+        }
+        /* 主卡片美化：圆角、渐变、投影、质感 */
+        .card {
+            max-width: 1300px;
+            width: 100%;
+            background: #ffffff;
+            border-radius: 36px;
+            box-shadow: 0 24px 48px -16px rgba(60, 40, 20, 0.15), 
+                        0 8px 16px -4px rgba(0, 0, 0, 0.08);
+            padding: 24px 20px 20px 20px;
+            border: 1px solid rgba(220, 200, 170, 0.3);
+        }
+        .canvas-wrapper {
+            overflow-x: auto;
+            border-radius: 24px;
+            background: #fdfdfb;
+            padding: 8px;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: auto;
+            background: transparent;
+            border-radius: 20px;
+        }
+        /* 图例区域美化 */
+        .legend {
+            display: flex;
+            justify-content: center;
+            gap: 32px;
+            margin-top: 24px;
+            flex-wrap: wrap;
+            font-size: 14px;
+            padding: 12px 24px;
+            background: linear-gradient(90deg, #f9f6f0 0%, #f5f0e6 100%);
+            border-radius: 56px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+            border: 1px solid rgba(210, 190, 160, 0.4);
+        }
+        .legend span {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            color: #5c4a36;
+            font-weight: 500;
+        }
+        .legend-dot {
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.15);
+        }
+        /* 滚动条美化 */
+        .canvas-wrapper::-webkit-scrollbar {
+            height: 6px;
+        }
+        .canvas-wrapper::-webkit-scrollbar-track {
+            background: #f1ebe0;
+            border-radius: 3px;
+        }
+        .canvas-wrapper::-webkit-scrollbar-thumb {
+            background: #d4b894;
+            border-radius: 3px;
+        }
+        /* 移动端适配 */
+        @media (max-width: 750px) {
+            body { padding: 12px; }
+            .card { border-radius: 24px; padding: 16px 12px 12px 12px; }
+            .legend { gap: 16px; font-size: 12px; padding: 8px 16px; }
+        }
+    </style>
+</head>
+<body>
+<div class="card">
+    <div class="canvas-wrapper">
+        <canvas id="mainCanvas" width="1100" height="620" style="width:100%; height:auto; max-width:1300px; display:block;"></canvas>
+    </div>
+    <div class="legend">
+        <span><div class="legend-dot" style="background:#C95A3A;"></div> 完全消失</span>
+        <span><div class="legend-dot" style="background:#E39342;"></div> 被替代的旧声</span>
+        <span><div class="legend-dot" style="background:#5F9E3A;"></div> 替代者 / 新声</span>
+        <span><div class="legend-dot" style="background:#B07D48;"></div> 演变传承</span>
+        <span><span style="font-size:16px; color:#c08042;">↪︎</span> 替代箭头</span>
+        <span><span style="font-size:16px; color:#e2b06b;">⚡</span> 时光指针</span>
+    </div>
+</div>
+
+<script>
+    (function() {
+        const canvas = document.getElementById('mainCanvas');
+        let ctx = canvas.getContext('2d');
+        let animId = null;
+        let startTime = null;
+
+        // ---------- 时间轴节点（统一底部）----------
+        const eraMarkers = [
+            { pos: 0.05, label: "三国·江陵", sub: "鼓角争鸣" },
+            { pos: 0.28, label: "明清码头", sub: "市井烟火" },
+            { pos: 0.58, label: "近现代", sub: "汽笛工业" },
+            { pos: 0.85, label: "当代", sub: "文旅数字" }
+        ];
+
+        // ========= 1. 完全消失组（三国军事声景） =========
+        const extinctList = [
+            { name: "战鼓 · 号角", start: 0.02, end: 0.40 },
+            { name: "烽火信号", start: 0.02, end: 0.38 },
+            { name: "战马嘶鸣", start: 0.02, end: 0.36 },
+            { name: "巡城锣声", start: 0.03, end: 0.42 },
+            { name: "兵器碰撞声", start: 0.02, end: 0.41 }
+        ];
+
+        // ========= 2. 替代关系（成对：旧 → 新） =========
+        const replacePairs = [
+            { old: { name: "拉纤号子 / 船工号子", start: 0.25, end: 0.68 }, new: { name: "机动船引擎 · 汽笛", start: 0.72, end: 1.0 }, rel: "引擎取代" },
+            { old: { name: "市井叫卖 (吆喝)", start: 0.28, end: 0.72 }, new: { name: "商场广播 · 外卖提示音", start: 0.82, end: 1.0 }, rel: "电子音效取代" },
+            { old: { name: "传统工厂汽笛 · 蒸汽机", start: 0.55, end: 0.86 }, new: { name: "智能提示音 / 无人机嗡鸣", start: 0.88, end: 1.0 }, rel: "数字化替代" }
+        ];
+
+        // ========= 3. 演变传承 + 全新声景 =========
+        const evolveNewList = [
+            { name: "戏曲锣鼓 · 评书", start: 0.27, end: 0.96, type: "evolve", note: "→ 非遗剧场 / 云直播" },
+            { name: "老式广播声", start: 0.58, end: 0.94, type: "evolve", note: "→ 播客 · 数字电台" },
+            { name: "古城光影秀 · 多媒体声景", start: 0.85, end: 1.0, type: "new", note: "全新生境" },
+            { name: "游客笑语 · 城市活力", start: 0.82, end: 1.0, type: "new", note: "文旅繁荣" },
+            { name: "共享单车 · 广场舞音乐", start: 0.84, end: 1.0, type: "new", note: "当代生活" },
+            { name: "短视频外放 · 打卡声", start: 0.90, end: 1.0, type: "new", note: "数字社交" }
+        ];
+
+        // 响应式尺寸
+        let canvasWidth = 1100, canvasHeight = 640;
+        function resizeCanvas() {
+            const container = document.querySelector('.canvas-wrapper');
+            if (!container) return;
+            const w = container.clientWidth - 24;
+            canvasWidth = Math.min(1300, Math.max(800, w));
+            canvasHeight = 660;
+            canvas.width = canvasWidth;
+            canvas.height = canvasHeight;
+            if (startTime !== null) drawChart(performance.now() - startTime);
+            else drawChart(0);
+        }
+
+        // 工具：圆角矩形 + 渐变填充
+        function roundedRect(x, y, w, h, r, color, gradient = null) {
+            if (w <= 0) return;
+            ctx.beginPath();
+            ctx.moveTo(x + r, y);
+            ctx.lineTo(x + w - r, y);
+            ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+            ctx.lineTo(x + w, y + h - r);
+            ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+            ctx.lineTo(x + r, y + h);
+            ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+            ctx.lineTo(x, y + r);
+            ctx.quadraticCurveTo(x, y, x + r, y);
+            ctx.closePath();
+            
+            if(gradient){
+                ctx.fillStyle = gradient;
+            }else{
+                ctx.fillStyle = color;
+            }
+            ctx.fill();
+        }
+
+        // 曲线箭头【重点强化：加粗、加深、醒目】
+        function drawCurvedArrow(fromX, fromY, toX, toY, label) {
+            ctx.save();
+            const midX = (fromX + toX) / 2;
+            const midY = Math.min(fromY, toY) - 22;
+            // 箭头线条加粗、颜色加深、虚线间隔加宽
+            ctx.beginPath();
+            ctx.moveTo(fromX, fromY);
+            ctx.quadraticCurveTo(midX, midY, toX, toY);
+            ctx.strokeStyle = "#a06828";
+            ctx.lineWidth = 3;
+            ctx.setLineDash([8, 6]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            // 箭头放大
+            const angle = Math.atan2(toY - midY, toX - midX);
+            const arrowSize = 9;
+            ctx.beginPath();
+            ctx.moveTo(toX, toY);
+            ctx.lineTo(toX - arrowSize * Math.cos(angle - Math.PI/6), toY - arrowSize * Math.sin(angle - Math.PI/6));
+            ctx.lineTo(toX - arrowSize * Math.cos(angle + Math.PI/6), toY - arrowSize * Math.sin(angle + Math.PI/6));
+            ctx.fillStyle = "#a06828";
+            ctx.fill();
+            // 标签放大加粗
+            if (label) {
+                ctx.font = "bold 12px 'Segoe UI'";
+                ctx.fillStyle = "#704820";
+                ctx.fillText(label, midX - 24, midY - 8);
+            }
+            ctx.restore();
+        }
+
+        // 主绘图函数
+        function drawChart(elapsed) {
+            if (!ctx) return;
+            const w = canvasWidth;
+            const h = canvasHeight;
+            ctx.clearRect(0, 0, w, h);
+            ctx.save();
+
+            // 背景底色 + 细腻浅网格
+            ctx.fillStyle = "#fefdf9";
+            ctx.fillRect(0, 0, w, h);
+            ctx.strokeStyle = "#ebe6dd";
+            ctx.lineWidth = 0.5;
+            for (let i = 0; i < 16; i++) {
+                ctx.beginPath();
+                ctx.moveTo(40, 28 + i * 40);
+                ctx.lineTo(w - 30, 28 + i * 40);
+                ctx.stroke();
+            }
+
+            // ========= 统一的底部时间轴 =========
+            const axisY = h - 42;
+            const startX = 165;
+            const endX = w - 48;
+            const timelineLen = endX - startX;
+
+            // 时间轴主轴 双层线条增强质感
+            ctx.beginPath();
+            ctx.moveTo(startX - 4, axisY);
+            ctx.lineTo(endX + 8, axisY);
+            ctx.strokeStyle = "#c9945e";
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(startX, axisY);
+            ctx.lineTo(endX, axisY);
+            ctx.strokeStyle = "#8c6b4b";
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+
+            // 朝代标记点 + 文字美化（放大加深）
+            for (let mk of eraMarkers) {
+                const x = startX + mk.pos * timelineLen;
+                // 外圈圆点
+                ctx.beginPath();
+                ctx.arc(x, axisY, 6, 0, 2 * Math.PI);
+                ctx.fillStyle = "#e2b06b";
+                ctx.fill();
+                // 内圈圆心
+                ctx.beginPath();
+                ctx.arc(x, axisY, 2.5, 0, 2 * Math.PI);
+                ctx.fillStyle = "#fff8e8";
+                ctx.fill();
+                // 朝代文字
+                ctx.font = "500 13px 'Segoe UI'";
+                ctx.fillStyle = "#3a2a1a";
+                ctx.fillText(mk.label, x - 32, axisY - 12);
+                ctx.font = "11px 'Segoe UI'";
+                ctx.fillStyle = "#70583c";
+                ctx.fillText(mk.sub, x - 24, axisY - 26);
+            }
+
+            // ==================== 第一组：完全消失 ====================
+            const group1Y = 48;
+            const group1H = 110;
+            // 渐变背景
+            let grad1 = ctx.createLinearGradient(startX, group1Y, startX, group1Y + group1H);
+            grad1.addColorStop(0, "#fef3eb");
+            grad1.addColorStop(1, "#fde9d8");
+            ctx.fillStyle = grad1;
+            ctx.fillRect(startX - 6, group1Y - 4, timelineLen + 12, group1H + 8);
+            // 分组标题
+            ctx.font = "bold 15px 'Segoe UI'";
+            ctx.fillStyle = "#b84c30";
+            ctx.fillText("✖ 完全消失 · 三国军事声景", startX + 8, group1Y + 6);
+            
+            let y1 = group1Y + 24;
+            const rowH = 20;
+            const rowGap = 6;
+            for (let i = 0; i < extinctList.length; i++) {
+                const s = extinctList[i];
+                const barY = y1 + i * (rowH + rowGap);
+                let x1 = startX + s.start * timelineLen;
+                let x2 = startX + s.end * timelineLen;
+                x1 = Math.max(startX, x1);
+                x2 = Math.min(endX, x2);
+                if (x2 > x1) roundedRect(x1, barY, x2 - x1, rowH, 8, "#C95A3A");
+                // 左侧名称 放大字体
+                ctx.fillStyle = "#2a2118";
+                ctx.font = "500 13px 'Segoe UI'";
+                ctx.fillText(s.name, 20, barY + 14);
+                // 消失标识：图标和文字大幅拉开距离
+                ctx.fillStyle = "#b84c30";
+                ctx.font = "bold 15px 'Segoe UI Emoji'";
+                ctx.fillText("✖", x2 + 8, barY + 13);
+                ctx.font = "11px 'Segoe UI'";
+                ctx.fillStyle = "#806244";
+                ctx.fillText("消失", x2 + 28, barY + 13);
+            }
+
+            // ==================== 第二组：替代关系【重点强化】 ====================
+            const group2Y = 174;
+            const group2H = 180;
+            let grad2 = ctx.createLinearGradient(startX, group2Y, startX, group2Y + group2H);
+            grad2.addColorStop(0, "#fdf4e4");
+            grad2.addColorStop(1, "#fce8d0");
+            ctx.fillStyle = grad2;
+            ctx.fillRect(startX - 6, group2Y - 4, timelineLen + 12, group2H + 8);
+            ctx.font = "bold 15px 'Segoe UI'";
+            ctx.fillStyle = "#b96c2e";
+            ctx.fillText("↪ 替代关系 · 旧声音 → 新声音", startX + 8, group2Y + 6);
+            
+            let pairY = group2Y + 24;
+            // 加大每组上下间距，区分更明显
+            const pairStep = 56;
+            for (let idx = 0; idx < replacePairs.length; idx++) {
+                const pair = replacePairs[idx];
+                const yBase = pairY + idx * pairStep;
+                // 旧声条：加宽高度、加深颜色
+                let oldX1 = startX + pair.old.start * timelineLen;
+                let oldX2 = startX + pair.old.end * timelineLen;
+                oldX1 = Math.max(startX, oldX1);
+                oldX2 = Math.min(endX, oldX2);
+                roundedRect(oldX1, yBase, oldX2 - oldX1, 22, 8, "#d9802e");
+                ctx.fillStyle = "#2a2118";
+                ctx.font = "500 13px 'Segoe UI'";
+                ctx.fillText(pair.old.name, 20, yBase + 15);
+                ctx.fillStyle = "#b96c2e";
+                ctx.font = "11px 'Segoe UI'";
+                ctx.fillText("被取代", oldX2 + 8, yBase + 15);
+                
+                // 新声条：加宽高度、加深对比色
+                let newX1 = startX + pair.new.start * timelineLen;
+                let newX2 = startX + pair.new.end * timelineLen;
+                newX1 = Math.max(startX, newX1);
+                newX2 = Math.min(endX, newX2);
+                roundedRect(newX1, yBase + 30, newX2 - newX1, 22, 8, "#4e8c2a");
+                ctx.fillStyle = "#223620";
+                ctx.font = "500 13px 'Segoe UI'";
+                ctx.fillText(pair.new.name, 20, yBase + 36);
+                
+                // 调用强化后的箭头
+                if (oldX2 < newX1 && oldX2 > startX - 10) {
+                    drawCurvedArrow(oldX2, yBase + 11, newX1, yBase + 31, pair.rel);
+                }
+            }
+
+            // ==================== 第三组：演变 & 新生 ====================
+            const group3Y = 370;
+            const group3H = 180;
+            let grad3 = ctx.createLinearGradient(startX, group3Y, startX, group3Y + group3H);
+            grad3.addColorStop(0, "#f4f8eb");
+            grad3.addColorStop(1, "#eef4dc");
+            ctx.fillStyle = grad3;
+            ctx.fillRect(startX - 6, group3Y - 4, timelineLen + 12, group3H + 8);
+            ctx.font = "bold 15px 'Segoe UI'";
+            ctx.fillStyle = "#5e7c36";
+            ctx.fillText("🌱 演变传承 & 当代新声", startX + 8, group3Y + 6);
+            
+            let y3 = group3Y + 24;
+            const rowH3 = 20;
+            const rowGap3 = 6;
+            for (let i = 0; i < evolveNewList.length; i++) {
+                const s = evolveNewList[i];
+                const barY = y3 + i * (rowH3 + rowGap3);
+                let x1 = startX + s.start * timelineLen;
+                let x2 = startX + s.end * timelineLen;
+                x1 = Math.max(startX, x1);
+                x2 = Math.min(endX, x2);
+                const color = (s.type === "evolve") ? "#B07D48" : "#5F9E3A";
+                roundedRect(x1, barY, x2 - x1, rowH3, 8, color);
+                // 主名称放大加深
+                ctx.fillStyle = "#222b1c";
+                ctx.font = "500 13px 'Segoe UI'";
+                ctx.fillText(s.name, 20, barY + 14);
+
+                if (s.type === "evolve") {
+                    ctx.fillStyle = "#a07040";
+                    ctx.font = "bold 15px 'Segoe UI Emoji'";
+                    ctx.fillText("⟳", x2 + 8, barY + 13);
+                    ctx.font = "11px 'Segoe UI'";
+                    ctx.fillStyle = "#806244";
+                    ctx.fillText("演变", x2 + 28, barY + 13);
+                    if (s.note) {
+                        ctx.font = "11px 'Segoe UI'";
+                        ctx.fillStyle = "#647244";
+                        ctx.fillText(s.note, x1 + 6, barY - 4);
+                    }
+                } else {
+                    ctx.fillStyle = "#548c34";
+                    ctx.font = "bold 15px 'Segoe UI Emoji'";
+                    ctx.fillText("✨", x2 + 8, barY + 13);
+                    ctx.font = "11px 'Segoe UI'";
+                    ctx.fillStyle = "#506b2e";
+                    ctx.fillText("新生", x2 + 28, barY + 13);
+                    if (s.note) {
+                        ctx.font = "11px 'Segoe UI'";
+                        ctx.fillStyle = "#647244";
+                        ctx.fillText(s.note, x1 + 6, barY - 4);
+                    }
+                }
+            }
+
+            // ========= 动态时光指针（流光+光晕美化） =========
+            const pointer = (elapsed / 5400) % 1.0;
+            const pointerX = startX + pointer * timelineLen;
+            // 外层光晕
+            ctx.shadowColor = "#e8bc7c";
+            ctx.shadowBlur = 12;
+            ctx.beginPath();
+            ctx.arc(pointerX, axisY - 6, 7, 0, 2 * Math.PI);
+            ctx.fillStyle = "#e8bc7c";
+            ctx.fill();
+            // 中心圆点
+            ctx.shadowBlur = 0;
+            ctx.beginPath();
+            ctx.arc(pointerX, axisY - 6, 2.8, 0, 2 * Math.PI);
+            ctx.fillStyle = "#fff5e0";
+            ctx.fill();
+            // 渐变尾迹
+            for (let i = 1; i <= 3; i++) {
+                let trailX = pointerX - i * 8;
+                if (trailX > startX) {
+                    ctx.beginPath();
+                    ctx.arc(trailX, axisY - 5, 4 - i * 0.8, 0, 2 * Math.PI);
+                    ctx.fillStyle = `rgba(226, 176, 107, ${0.15 - i * 0.04})`;
+                    ctx.fill();
+                }
+            }
+
+            ctx.restore();
+        }
+
+        // 动画循环
+        function animate(now) {
+            if (!canvas.isConnected) return;
+            if (!startTime) startTime = now;
+            const elapsed = now - startTime;
+            drawChart(elapsed);
+            animId = requestAnimationFrame(animate);
+        }
+
+        function startAnimation() {
+            if (animId) cancelAnimationFrame(animId);
+            startTime = null;
+            animId = requestAnimationFrame(animate);
+        }
+
+        window.addEventListener('resize', () => setTimeout(resizeCanvas, 60));
+        resizeCanvas();
+        startAnimation();
+
+        if (window.ResizeObserver) {
+            const ro = new ResizeObserver(() => resizeCanvas());
+            const container = document.querySelector('.canvas-wrapper');
+            if (container) ro.observe(container);
+        }
+    })();
+</script>
+</body>
+</html>
